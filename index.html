@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Carte Fournisseurs Île-de-France</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<style>
+#map{ height:600px; }
+.filters{ margin-bottom:15px; background:#f4f4f4; padding:10px; border-radius:5px; }
+input{ margin-right:10px; padding:5px; }
+.header{ display:flex; align-items:center; gap:15px; background:#f8f8f8; padding:10px; border-radius:8px; margin-bottom:10px; }
+.legend{ background:white; padding:10px; border-radius:8px; box-shadow:0 0 5px rgba(0,0,0,0.3); line-height:25px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <img src="logo.png" width="100">
+  <h2>Carte Fournisseurs Île-de-France</h2>
+</div>
+
+<div class="filters">
+Fournisseur : <input type="text" id="filtreNom">
+Ville : <input type="text" id="filtreVille">
+CP : <input type="text" id="filtreCP">
+<button onclick="filtrer()">Filtrer</button>
+<button onclick="resetMap()">Reset</button>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+
+<script>
+// Cadre Île-de-France
+var ileDeFranceBounds=[[48.0,1.5],[49.2,3.5]];
+var map=L.map('map',{ maxBounds: ileDeFranceBounds, maxBoundsViscosity:1 }).setView([48.85,2.35],10);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap' }).addTo(map);
+L.rectangle(ileDeFranceBounds,{ color:"red", weight:4, fill:false }).addTo(map);
+
+var markers=[];
+
+// Icônes fournisseurs
+function getIcon(color){
+  return new L.Icon({
+    iconUrl:'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-'+color+'.png',
+    shadowUrl:'https://unpkg.com/leaflet@1.7.1/dist/images/marker-shadow.png',
+    iconSize:[25,41],
+    iconAnchor:[12,41]
+  });
+}
+
+var fournisseurIcons={
+"Loxam":getIcon("blue"), "Point P":getIcon("red"), "Raboni":getIcon("green"), "Cemex":getIcon("orange"),
+"CAUPAMAT CADENZ":getIcon("violet"), "Tersen":getIcon("yellow"), "pum":getIcon("black"), "YPREMA":getIcon("grey"),
+"Fransbonhomme":getIcon("blue"), "Béton Solutions Mobiles":getIcon("red"), "SODEXTRA":getIcon("green"),
+"DKV EURO SERVICE FRANCE":getIcon("violet"), "COLBER":getIcon("orange"), "EUROPEENNE DE NEGOCE":getIcon("yellow"),
+"SOL 78":getIcon("grey"), "SPME":getIcon("blue"), "VIACOV":getIcon("orange"), "Bouvelot TP":getIcon("black"),
+"COLAS":getIcon("yellow"), "CHEUTIN":getIcon("violet"), "GO POMPE":getIcon("green")
+};
+var defaultIcon=getIcon("grey");
+
+// Normalisation colonnes (supprime accents et espaces)
+function normalize(str){
+  return str.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+}
+
+// Charger data.csv
+fetch("./data.csv").then(r => r.text()).then(text => {
+  Papa.parse(text,{
+    header:true,
+    skipEmptyLines:true,
+    complete:function(results){
+      results.data.forEach(row=>{
+        var cleanRow={};
+        for(let key in row){ cleanRow[normalize(key)] = row[key]; }
+        row = cleanRow;
+
+        var lat = parseFloat(row["latitude"]?.replace(",", "."));
+        var lng = parseFloat(row["longitude"]?.replace(",", "."));
+        if (isNaN(lat) || isNaN(lng)) return;
+
+        var fournisseur = row["fournisseur"]?.trim();
+
+        // Popup (ID_fournisseurs retiré)
+        var popup = `
+<b>Fournisseur :</b> ${fournisseur||""}<br>
+<b>Agence :</b> ${row["nom de l'agence"]||""}<br>
+<b>Adresse :</b> ${row["adresse complete"]||""}<br>
+<b>CP :</b> ${row["cp"]||""}<br>
+<b>Ville :</b> ${row["ville"]||""}<br>
+<b>Région :</b> ${row["region"]||""}<br>
+<b>Pays :</b> ${row["pays"]||""}<br>
+<b>Email :</b> ${row["email"]||""}
+        `;
+
+        var iconChoisie = fournisseurIcons[fournisseur] || defaultIcon;
+
+        var marker = L.marker([lat,lng], {icon: iconChoisie}).addTo(map).bindPopup(popup);
+        marker.data = row;
+        markers.push(marker);
+      });
+    }
+  });
+});
+
+// FILTRE
+function filtrer(){
+  var nom = document.getElementById("filtreNom").value.toLowerCase();
+  var ville = document.getElementById("filtreVille").value.toLowerCase();
+  var cp = document.getElementById("filtreCP").value.toLowerCase();
+
+  markers.forEach(marker=>{
+    var data = marker.data;
+    var match = true;
+    if(nom && !data["fournisseur"]?.toLowerCase().includes(nom)) match = false;
+    if(ville && !data["ville"]?.toLowerCase().includes(ville)) match = false;
+    if(cp && !data["cp"]?.toLowerCase().includes(cp)) match = false;
+
+    if(match) marker.addTo(map); else map.removeLayer(marker);
+  });
+}
+
+// RESET
+function resetMap(){ location.reload(); }
+
+// LEGEND
+var legend = L.control({position:'bottomright'});
+legend.onAdd=function(){
+  var div = L.DomUtil.create('div','legend');
+  div.innerHTML="<b>Fournisseurs</b><br>"+
+"🔵 Loxam<br>🔴 Point P<br>🟢 Raboni<br>🟠 Cemex<br>🟣 CAUPAMAT CADENZ<br>🟡 Tersen<br>⚫ pum<br>⚪ YPREMA<br>🔵 Fransbonhomme<br>🔴 Béton Solutions Mobiles<br>🟢 SODEXTRA<br>🟣 DKV EURO SERVICE FRANCE<br>🟠 COLBER<br>🟡 EUROPEENNE DE NEGOCE<br>⚪ SOL 78<br>🔵 SPME<br>🟠 VIACOV<br>⚫ Bouvelot TP<br>🟡 COLAS<br>🟣 CHEUTIN<br>🟢 GO POMPE";
+  return div;
+};
+legend.addTo(map);
+
+</script>
+</body>
+</html>
